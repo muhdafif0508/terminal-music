@@ -248,7 +248,8 @@ function Open-PlayerLyrics($State) {
     if ($State.LyricsFor -eq $title) { return }
     $State.Lyrics = @('', "  $($Ui.Dim)Loading lyrics...$($Ui.Reset)")
     Show-PlayerFrame $State
-    $result = Get-MusicLyrics $title
+    $extra = Get-MusicProperty 'duration', 'metadata'
+    $result = Get-MusicLyrics $title ([double]$extra.duration) "$($extra.metadata.uploader)"
     $State.LyricsFor = $title
     $State.Lyrics = if ($result -is [string]) { @('', $result) }
                     else { @("$($Ui.Yellow)$($result.Heading)$($Ui.Reset)", '') + ($result.Text -split "`r?`n") }

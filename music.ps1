@@ -307,45 +307,99 @@ function notify {
     Write-Host "Notifications: $State"
 }
 
-# Lyrics from lrclib.net (free, no account). Returns an object with
+# Lowercase words without accents, for comparing titles.
+function Get-MusicWords([string]$Text) {
+    $plain = $Text.ToLowerInvariant().Normalize([System.Text.NormalizationForm]::FormD) -replace '\p{Mn}', ''
+    @([regex]::Matches($plain, '[\p{L}\p{N}]+') | ForEach-Object { $_.Value })
+}
+
+# Turns a video title into a search for the song, e.g.
+# "Ungu - Percaya Padaku | Official Music Video" -> "Ungu - Percaya Padaku".
+# Brackets are only dropped when they hold video noise, so a title like
+# "Ernie zakri (jangan marah)" keeps the song name.
+function Get-MusicSongQuery([string]$Title) {
+    $noise = '(?i)\b(official|oficial|music|video|audio|áudio|lyrics?|lirik|letra|lyrical|mv|m/v|hd|hq|4k|visuali[sz]er|explicit|clip|ost|soundtrack|feat|ft|prod|remaster(ed)?|throwback)\b'
+    $clean = $Title -replace '\[[^\]]*\]', ' ' -replace '#\S+', ' '
+    $clean = [regex]::Replace($clean, '\(([^)]*)\)', { param($m) if ($m.Groups[1].Value -match $noise) { ' ' } else { ' ' + $m.Groups[1].Value + ' ' } })
+    # "Song | Official Music Video": keep the first part, drop noisy extra parts.
+    $parts = @($clean -split '\s+\|\s+')
+    $clean = (@($parts[0]) + @($parts | Select-Object -Skip 1 | Where-Object { $_ -notmatch $noise })) -join ' '
+    $clean = $clean -replace '(?i)\s(ft|feat)\.?\s[^-|]*', ' '
+    # Noise outside brackets, like "... Official Music Video".
+    $clean = $clean -replace '(?i)\b(official|oficial)(\s+(music|lyric|audio|áudio))?(\s+(video|audio|áudio|mv))?\b', ' '
+    $clean = $clean -replace '(?i)(\s+(music|lyrics?|video|audio|mv|hd|4k))+\s*$', ''
+    $clean = $clean -replace "[^\p{L}\p{N}\s&'-]", ' '
+    ($clean -replace '\s+', ' ').Trim(' ', '-')
+}
+
+# Lyrics from lrclib.net (free, no account). Every result is checked
+# against the title (and the song's length when known), so it says "not
+# found" instead of showing another song's lyrics. Returns an object with
 # Heading and Text, or a string saying why there are none.
-function Get-MusicLyrics([string]$Title) {
-    # Drop video noise like "(Official Music Video)", "[Lyrics]", "ft. X" and hashtags.
-    $clean = $title -replace '\([^)]*\)|\[[^\]]*\]|#\S+', ''
-    $clean = $clean -replace '\s+(ft|feat)\.?\s.*$', ''
-    $clean = ($clean -replace '\s+', ' ').Trim(' ', '-', '|')
+function Get-MusicLyrics([string]$Title, [double]$Duration = 0, [string]$Uploader = '') {
+    $query = Get-MusicSongQuery $Title
+    if (-not $query) { return "No lyrics found for: $Title" }
 
-    $queries = @()
-    if ($clean -match '^(.+?)\s+[-|]\s+(.+)$') {
-        $queries += "artist_name=$([uri]::EscapeDataString($Matches[1]))&track_name=$([uri]::EscapeDataString($Matches[2]))"
+    $searches = @("q=$([uri]::EscapeDataString(($query -replace '\s+-\s+', ' ')))")
+    if ($query -match '^(.+?)\s+-\s+(.+)$') {
+        $searches += "artist_name=$([uri]::EscapeDataString($Matches[1]))&track_name=$([uri]::EscapeDataString($Matches[2]))"
+        $searches += "artist_name=$([uri]::EscapeDataString($Matches[2]))&track_name=$([uri]::EscapeDataString($Matches[1]))"
     }
-    $queries += "q=$([uri]::EscapeDataString(($clean -replace '\s+[-|]\s+', ' ')))"
 
-    $hit = $null
+    $candidates = @{}
     try {
-        foreach ($q in $queries) {
-            $resp = Invoke-WebRequest "https://lrclib.net/api/search?$q" -UseBasicParsing -UserAgent 'terminal-music-player'
+        foreach ($s in $searches) {
+            $resp = Invoke-WebRequest "https://lrclib.net/api/search?$s" -UseBasicParsing -UserAgent 'terminal-music-player'
             $json = [System.Text.Encoding]::UTF8.GetString($resp.RawContentStream.ToArray()) | ConvertFrom-Json
-            $hit = $json | Where-Object { $_.plainLyrics } | Select-Object -First 1
-            if ($hit) { break }
+            foreach ($c in @($json)) { if ($c.plainLyrics) { $candidates["$($c.id)"] = $c } }
         }
     } catch {
         return "Could not reach lrclib.net: $($_.Exception.Message)"
     }
-    if (-not $hit) { return "No lyrics found for: $clean" }
-    [pscustomobject]@{ Heading = "$($hit.artistName) - $($hit.trackName)"; Text = $hit.plainLyrics }
+
+    # The words we know about this song: the title, plus the channel name,
+    # which is often the artist ("Yusry - Topic").
+    $known = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($w in (Get-MusicWords "$Title $($Uploader -replace '(?i)\s*-\s*topic$|vevo$', '')")) { [void]$known.Add($w) }
+
+    $best = $null
+    $bestScore = -99
+    foreach ($c in $candidates.Values) {
+        $track = @(Get-MusicWords $c.trackName)
+        $artist = @(Get-MusicWords $c.artistName)
+        if (-not $track) { continue }
+        $trackHit = @($track | Where-Object { $known.Contains($_) }).Count / $track.Count
+        $artistHit = if ($artist) { @($artist | Where-Object { $known.Contains($_) }).Count / $artist.Count } else { 0 }
+        $gap = if ($Duration -gt 0 -and $c.duration) { [math]::Abs($Duration - $c.duration) } else { -1 }
+
+        # The song name has to be in the title; then either the artist or
+        # the length has to agree too (when we know the length).
+        if ($trackHit -lt 0.67) { continue }
+        if ($Duration -gt 0 -and $artistHit -lt 0.5 -and ($gap -lt 0 -or $gap -gt 5)) { continue }
+
+        $score = 2 * $trackHit + $artistHit
+        if ($gap -ge 0) { $score += if ($gap -le 3) { 1 } elseif ($gap -le 10) { 0.5 } elseif ($gap -gt 30) { -1 } else { 0 } }
+        if ($score -gt $bestScore) { $best = $c; $bestScore = $score }
+    }
+
+    if (-not $best) { return "No lyrics found for: $query" }
+    [pscustomobject]@{ Heading = "$($best.artistName) - $($best.trackName)"; Text = $best.plainLyrics }
 }
 
 # Uses the current song unless a name is given.
 function lyrics {
     param([Parameter(ValueFromRemainingArguments = $true)][object[]]$Song)
     $title = ($Song | ForEach-Object { @($_) -join ', ' }) -join ' '
+    $duration = 0
+    $uploader = ''
     if (-not $title) {
-        $p = Get-MusicProperty 'media-title'
+        $p = Get-MusicProperty 'media-title', 'duration', 'metadata'
         if (-not $p) { Write-Host 'Nothing is playing. Use: lyrics <song name>'; return }
         $title = $p['media-title']
+        $duration = [double]$p.duration
+        $uploader = "$($p.metadata.uploader)"
     }
-    $result = Get-MusicLyrics $title
+    $result = Get-MusicLyrics $title $duration $uploader
     if ($result -is [string]) { Write-Host $result; return }
     Write-Host ''
     Write-Host $result.Heading
@@ -389,9 +443,16 @@ function loop {
 
 function radio {
     param([ValidateSet('on', 'off', 'toggle')][string]$State = 'toggle')
+    $before = (Get-MusicProperty 'playlist-count')['playlist-count']
     if (-not (Send-MusicScript 'music-radio', $State)) { return }
-    $p = Get-MusicProperty 'user-data/music/radio'
-    Write-Host "Radio: $(if ($p['user-data/music/radio']) { 'on' } else { 'off' })"
+    Start-Sleep -Milliseconds 200   # let the mpv script finish
+    $p = Get-MusicProperty 'user-data/music/radio', 'playlist-count'
+    if ($p['user-data/music/radio']) {
+        Write-Host 'Radio: on'
+    } else {
+        $removed = $before - $p['playlist-count']
+        Write-Host "Radio: off$(if ($removed -gt 0) { " (removed $removed radio songs from the queue)" })"
+    }
 }
 
 function timer {

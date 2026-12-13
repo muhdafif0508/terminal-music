@@ -11,6 +11,7 @@ local radio = options.radio == 'yes'
 local notify = options.notify == 'yes'
 local radio_done_for = nil   -- video id the last radio Mix was fetched for
 local titles = {}            -- video id -> title, for radio songs
+local radio_entries = {}     -- playlist entry ids that radio added
 local bass = false
 local sleep_at = nil
 local sleep_timer = nil
@@ -74,6 +75,7 @@ local function extend_radio()
                  '--playlist-items', '2:26',
                  'https://www.youtube.com/watch?v=' .. id .. '&list=RD' .. id },
     }, function(ok, res)
+        if not radio then return end   -- turned off while the Mix was loading
         if not ok or not res or res.status ~= 0 then
             mp.msg.error('radio: could not load similar songs')
             return
@@ -89,7 +91,10 @@ local function extend_radio()
             if v and not have[v] then
                 have[v] = true
                 if title and title ~= '' then titles[v] = title end
-                mp.commandv('loadfile', url, 'append')
+                local added = mp.command_native({ 'loadfile', url, 'append' })
+                if added and added.playlist_entry_id then
+                    radio_entries[added.playlist_entry_id] = true
+                end
             end
         end
         -- Radio songs have no title until they load, so `queue` reads them from here.
@@ -115,6 +120,21 @@ mp.register_event('shutdown', function()
     f:close()
 end)
 
+-- Takes the radio songs that haven't played yet back out of the queue.
+-- Songs you added yourself, and the one playing now, stay.
+local function remove_radio_songs()
+    local pos = mp.get_property_number('playlist-pos', -1)
+    local list = mp.get_property_native('playlist', {})
+    for i = #list, 1, -1 do
+        local index = i - 1
+        if index > pos and radio_entries[list[i].id] then
+            mp.commandv('playlist-remove', tostring(index))
+        end
+    end
+    radio_entries = {}
+    radio_done_for = nil
+end
+
 mp.register_script_message('music-radio', function(state)
     if state == 'on' then
         radio = true
@@ -124,7 +144,7 @@ mp.register_script_message('music-radio', function(state)
         radio = not radio
     end
     flag('radio', radio)
-    extend_radio()
+    if radio then extend_radio() else remove_radio_songs() end
 end)
 
 mp.register_script_message('music-notify', function(state)
