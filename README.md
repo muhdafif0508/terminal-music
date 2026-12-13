@@ -87,7 +87,8 @@ It's plain PowerShell drawing text, so there's nothing extra to install. In my t
 | `f` | save the playing song to a mix |
 | `x` | stop the music |
 | `?` | show all keys |
-| `q` or `Esc` | close the player |
+| `q` or `Esc` | close the player (the music keeps playing) |
+| `Shift+Q` | stop the music and close the player |
 
 ## Commands
 

@@ -238,7 +238,8 @@ function Get-PlayerHelpLines {
         '  y                lyrics',
         '  f                save the playing song to a mix',
         '  x                stop the music',
-        '  q or Esc         close this screen (the music keeps playing)'
+        '  q or Esc         close this screen (the music keeps playing)',
+        '  Shift+Q          stop the music and close this screen'
     )
 }
 
@@ -273,7 +274,7 @@ function Get-PlayerFrame($State) {
 
     if ($State.Message -and [DateTime]::Now -gt $State.MessageUntil) { $State.Message = '' }
     $status = Format-PlayerText " $($State.Message)" ($w - 1)
-    $keys = Format-PlayerText ' Space pause  n/p next/prev  +/- vol  / search  y lyrics  r radio  ? all keys  q close' ($w - 1)
+    $keys = Format-PlayerText ' Space pause  n/p next/prev  +/- vol  / search  y lyrics  ? all keys  q close  Q quit all' ($w - 1)
 
     $rows = New-Object System.Collections.Generic.List[string]
     foreach ($l in $header) { $rows.Add($l) }
@@ -350,6 +351,13 @@ function Invoke-PlayerKey($State, [ConsoleKeyInfo]$Key) {
     $page = [math]::Max(1, [Console]::WindowHeight - 10)
 
     if ($ctrl -and $k -eq 'C') { return $true }
+
+    # Shift+Q: stop the music and close the player in one go.
+    if ($c -ceq 'Q') {
+        $null = stop 6>&1
+        $State.ExitMessage = 'Music stopped and player closed.'
+        return $true
+    }
 
     # Keys that work the same everywhere.
     switch ($c) {
@@ -493,4 +501,5 @@ function player {
         [Console]::TreatControlCAsInput = $oldCtrlC
         [Console]::OutputEncoding = $oldEncoding
     }
+    if ($state.ExitMessage) { Write-Host $state.ExitMessage }
 }
