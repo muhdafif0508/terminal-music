@@ -1,0 +1,5 @@
+# Personal data lives in ~/.music, not here, but just in case
+.music/
+*.tsv
+titles.json
+volume.txt
