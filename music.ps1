@@ -8,6 +8,9 @@
 #   queue                      show the whole list, radio songs included
 #   jump <number>              play that number from the list
 #
+# Full-screen UI
+#   player                     queue, search, lyrics and controls on one screen
+#
 # Controls (work from any window; media keys work too)
 #   pause | next | prev | stop
 #   skip [seconds] | back [seconds]
@@ -304,17 +307,9 @@ function notify {
     Write-Host "Notifications: $State"
 }
 
-# Lyrics from lrclib.net (free, no account). Uses the current song unless
-# a name is given.
-function lyrics {
-    param([Parameter(ValueFromRemainingArguments = $true)][object[]]$Song)
-    $title = ($Song | ForEach-Object { @($_) -join ', ' }) -join ' '
-    if (-not $title) {
-        $p = Get-MusicProperty 'media-title'
-        if (-not $p) { Write-Host 'Nothing is playing. Use: lyrics <song name>'; return }
-        $title = $p['media-title']
-    }
-
+# Lyrics from lrclib.net (free, no account). Returns an object with
+# Heading and Text, or a string saying why there are none.
+function Get-MusicLyrics([string]$Title) {
     # Drop video noise like "(Official Music Video)", "[Lyrics]", "ft. X" and hashtags.
     $clean = $title -replace '\([^)]*\)|\[[^\]]*\]|#\S+', ''
     $clean = $clean -replace '\s+(ft|feat)\.?\s.*$', ''
@@ -335,15 +330,27 @@ function lyrics {
             if ($hit) { break }
         }
     } catch {
-        Write-Host "Could not reach lrclib.net: $($_.Exception.Message)"
-        return
+        return "Could not reach lrclib.net: $($_.Exception.Message)"
     }
-    if (-not $hit) { Write-Host "No lyrics found for: $clean"; return }
+    if (-not $hit) { return "No lyrics found for: $clean" }
+    [pscustomobject]@{ Heading = "$($hit.artistName) - $($hit.trackName)"; Text = $hit.plainLyrics }
+}
 
+# Uses the current song unless a name is given.
+function lyrics {
+    param([Parameter(ValueFromRemainingArguments = $true)][object[]]$Song)
+    $title = ($Song | ForEach-Object { @($_) -join ', ' }) -join ' '
+    if (-not $title) {
+        $p = Get-MusicProperty 'media-title'
+        if (-not $p) { Write-Host 'Nothing is playing. Use: lyrics <song name>'; return }
+        $title = $p['media-title']
+    }
+    $result = Get-MusicLyrics $title
+    if ($result -is [string]) { Write-Host $result; return }
     Write-Host ''
-    Write-Host "$($hit.artistName) - $($hit.trackName)"
+    Write-Host $result.Heading
     Write-Host ''
-    Write-Host $hit.plainLyrics
+    Write-Host $result.Text
 }
 
 # Note: this replaces PowerShell's built-in `pause` (press Enter to continue)
@@ -688,3 +695,6 @@ Register-ArgumentCompleter -CommandName play -ParameterName Query -ScriptBlock $
 Register-ArgumentCompleter -CommandName queue -ParameterName Query -ScriptBlock $musicCompleter
 Register-ArgumentCompleter -CommandName save -ParameterName Mix -ScriptBlock $musicCompleter
 Register-ArgumentCompleter -CommandName music -ParameterName Name -ScriptBlock $musicCompleter
+
+# The full-screen UI (`player`).
+. (Join-Path $PSScriptRoot 'music-ui.ps1')

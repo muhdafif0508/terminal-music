@@ -21,6 +21,7 @@ now
 - Media keys and the Windows volume popup work (mpv supports them out of the box)
 - A small toast when a new song starts
 - Play history and a "most played" list
+- A full-screen player view in the terminal (`player`) that adds about 25 MB
 
 ## Install
 
@@ -50,6 +51,43 @@ The script is short, so you can read it before running it. If you'd rather not r
    ```powershell
    . 'C:\path\to\terminal-music\music.ps1'
    ```
+
+## Full-screen player
+
+Type `player` to open a full-screen view inside the terminal. It shows what's playing with a progress bar, the whole queue (radio songs included), search results and lyrics, and you control everything with the keyboard.
+
+```
+ terminal-music                                        [radio]  vol 70
+  ▶ Ernie Zakri - Jangan Marah (Official Music Video)
+  1:23 ━━━━━━━━━━━━━━━━━━━━──────────────────────────────── 4:05
+ ─────────────────────────────────────────────────────────────────────
+    1. Yusry - Dekat Padamu (Official Music Video)
+  ▶ 2. Ernie Zakri - Jangan Marah (Official Music Video)
+    3. Aisha Retno - Tak Adil (Official Music Video)
+ ─────────────────────────────────────────────────────────────────────
+ Space pause  n/p next/prev  +/- vol  / search  y lyrics  r radio  ? all keys  q close
+```
+
+It's plain PowerShell drawing text, so there's nothing extra to install. In my tests it added about 25 MB to the PowerShell window it runs in, and it uses almost no CPU while idle. Closing it with `q` leaves the music playing.
+
+| Key | What it does |
+|---|---|
+| `↑` `↓` (PgUp, PgDn, Home, End) | move in the list |
+| `Shift+↑` `Shift+↓` | move the selected song up or down |
+| `Enter` | play the selected song |
+| `Space` | pause |
+| `←` `→` | seek 5 s (`Shift` for 30 s) |
+| `n` / `p` | next / previous |
+| `+` / `-` | volume |
+| `/` | search YouTube, then `Enter` to play now or `a` to add to the queue |
+| `d` or `Delete` | remove the selected song |
+| `c` | move the selection back to the playing song |
+| `r` / `l` / `b` | radio, loop (off, all, song), bass boost |
+| `y` | lyrics |
+| `f` | save the playing song to a mix |
+| `x` | stop the music |
+| `?` | show all keys |
+| `q` or `Esc` | close the player |
 
 ## Commands
 
@@ -124,6 +162,7 @@ Names with spaces need quotes, like `play 'malay hits'`. Tab completes saved nam
 |---|---|
 | `music.ps1` | all the PowerShell commands |
 | `music.lua` | the mpv script |
+| `music-ui.ps1` | the full-screen `player` |
 | `music-toast.ps1` | shows the Windows toast |
 | `install.ps1` | the installer |
 
