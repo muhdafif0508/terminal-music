@@ -40,14 +40,65 @@ function Set-PlayerMessage($State, [string]$Text) {
     $State.MessageUntil = [DateTime]::Now.AddSeconds(4)
 }
 
-# Asks for a line of text on the status row. Empty input means cancel.
-function Read-PlayerLine($State, [string]$Prompt) {
-    $h = [Console]::WindowHeight
-    [Console]::Write("$MusicEsc[$($h - 1);1H$MusicEsc[K$($Ui.Yellow)$Prompt$($Ui.Reset)$MusicEsc[?25h")
-    $text = [Console]::ReadLine()
-    [Console]::Write("$MusicEsc[?25l")
-    $State.Redraw = $true
-    if ($text) { $text.Trim() }
+# Asks for a line of text on the status row. Esc or empty input cancels.
+# This is its own small editor because the player turns on Ctrl+C-as-a-key,
+# which also switches off the console's normal line editing (Backspace etc).
+function Read-PlayerLine($State, [string]$Prompt, [scriptblock]$NextKey = { [Console]::ReadKey($true) }) {
+    $text = New-Object System.Text.StringBuilder
+    $cursor = 0
+    $result = $null
+    [Console]::Write("$MusicEsc[?25h")
+    try {
+        while ($true) {
+            $h = [Console]::WindowHeight
+            $w = [Console]::WindowWidth
+            # Keep the end of long input visible.
+            $room = [math]::Max(5, $w - $Prompt.Length - 2)
+            $start = [math]::Max(0, $cursor - $room + 1)
+            $shown = $text.ToString()
+            if ($start -gt 0) { $shown = $shown.Substring($start) }
+            if ($shown.Length -gt $room) { $shown = $shown.Substring(0, $room) }
+            $col = $Prompt.Length + ($cursor - $start) + 2
+            [Console]::Write("$MusicEsc[$($h - 1);1H$MusicEsc[K $($Ui.Yellow)$Prompt$($Ui.Reset)$shown$MusicEsc[$($h - 1);$($col)H")
+
+            $key = & $NextKey
+            $ctrl = ($key.Modifiers -band [ConsoleModifiers]::Control) -ne 0
+            switch ($key.Key) {
+                'Enter'      { $result = $text.ToString().Trim(); break }
+                'Escape'     { $result = ''; break }
+                'Backspace'  {
+                    if ($ctrl) {
+                        # Delete the word before the cursor.
+                        $before = $text.ToString(0, $cursor)
+                        $keep = ($before -replace '\S+\s*$', '').Length
+                        [void]$text.Remove($keep, $cursor - $keep)
+                        $cursor = $keep
+                    } elseif ($cursor -gt 0) {
+                        [void]$text.Remove($cursor - 1, 1)
+                        $cursor--
+                    }
+                }
+                'Delete'     { if ($cursor -lt $text.Length) { [void]$text.Remove($cursor, 1) } }
+                'LeftArrow'  { if ($cursor -gt 0) { $cursor-- } }
+                'RightArrow' { if ($cursor -lt $text.Length) { $cursor++ } }
+                'Home'       { $cursor = 0 }
+                'End'        { $cursor = $text.Length }
+                default {
+                    if ($ctrl -and $key.Key -eq 'C') { $result = ''; break }
+                    if ($ctrl -and $key.Key -eq 'U') { [void]$text.Clear(); $cursor = 0 }
+                    elseif (-not $ctrl -and -not [char]::IsControl($key.KeyChar)) {
+                        [void]$text.Insert($cursor, $key.KeyChar)
+                        $cursor++
+                    }
+                }
+            }
+            if ($null -ne $result) { break }
+        }
+    } finally {
+        [Console]::Write("$MusicEsc[?25l")
+        $State.Redraw = $true
+    }
+    if ($result) { $result }
 }
 
 function Update-PlayerState($State) {
