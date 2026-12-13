@@ -28,6 +28,33 @@ function Format-PlayerText([string]$Text, [int]$Width) {
     $Text.Substring(0, $cut) + $Ui.Ellipsis + (' ' * ($Width - 1 - $cut))
 }
 
+# The key hints for the bottom row, most important first, for each screen.
+$MusicUpDown = [string][char]0x2191 + [char]0x2193
+$script:PlayerHints = @{
+    queue  = @(@('Enter', 'play'), @('Space', 'pause'), @('n/p', 'next/prev'), @('/', 'search'),
+               @('?', 'all keys'), @('q', 'close'), @('Q', 'stop & quit'), @('y', 'lyrics'), @('d', 'remove'),
+               @('+/-', 'vol'), @('r', 'radio'))
+    search = @(@($MusicUpDown, 'select'), @('Enter', 'play now'), @('a', 'add to queue'), @('/', 'new search'),
+               @('Esc', 'back'))
+    lyrics = @(@($MusicUpDown, 'scroll'), @('PgUp/PgDn', 'page'), @('Space', 'pause'), @('y/Esc', 'back'))
+    help   = @(@('Esc', 'back'), @('Q', 'stop & quit'))
+    typing = @(@('Enter', 'ok'), @('Esc', 'cancel'), @('Backspace', 'delete'), @('Ctrl+Backspace', 'delete word'),
+               @('Ctrl+U', 'clear'))
+}
+
+# Builds the hint row. Hints that don't fit are left out whole.
+function Format-PlayerHints([string]$Mode, [int]$Width) {
+    $out = ''
+    $used = 1
+    foreach ($h in $PlayerHints[$Mode]) {
+        $len = $h[0].Length + $h[1].Length + 3
+        if ($used + $len -gt $Width) { break }
+        $out += " $($Ui.Cyan)$($Ui.Bold)$($h[0])$($Ui.Reset) $($Ui.Dim)$($h[1])$($Ui.Reset) "
+        $used += $len
+    }
+    $out
+}
+
 # Runs one of the normal commands and shows its last line as the status message.
 function Invoke-PlayerAction($State, [scriptblock]$Action) {
     $out = & $Action 6>&1 | Select-Object -Last 1
@@ -59,7 +86,8 @@ function Read-PlayerLine($State, [string]$Prompt, [scriptblock]$NextKey = { [Con
             if ($start -gt 0) { $shown = $shown.Substring($start) }
             if ($shown.Length -gt $room) { $shown = $shown.Substring(0, $room) }
             $col = $Prompt.Length + ($cursor - $start) + 2
-            [Console]::Write("$MusicEsc[$($h - 1);1H$MusicEsc[K $($Ui.Yellow)$Prompt$($Ui.Reset)$shown$MusicEsc[$($h - 1);$($col)H")
+            $hints = Format-PlayerHints 'typing' ($w - 1)
+            [Console]::Write("$MusicEsc[$h;1H$MusicEsc[K$hints$MusicEsc[$($h - 1);1H$MusicEsc[K $($Ui.Yellow)$Prompt$($Ui.Reset)$shown$MusicEsc[$($h - 1);$($col)H")
 
             $key = & $NextKey
             $ctrl = ($key.Modifiers -band [ConsoleModifiers]::Control) -ne 0
@@ -206,8 +234,6 @@ function Get-PlayerSearchLines($State, [int]$Width) {
         $text = Format-PlayerText "  $($i + 1). $($r.Title)  [$($r.Length)]  $($r.Channel)" ($Width - 1)
         if ($i -eq $State.SearchSel) { "$($Ui.Reverse)$text$($Ui.Reset)" } else { $text }
     }
-    ''
-    "  $($Ui.Dim)Enter play now   a add to queue   Esc back$($Ui.Reset)"
 }
 
 function Get-PlayerLyricsLines($State, [int]$Width, [int]$Height) {
@@ -274,7 +300,7 @@ function Get-PlayerFrame($State) {
 
     if ($State.Message -and [DateTime]::Now -gt $State.MessageUntil) { $State.Message = '' }
     $status = Format-PlayerText " $($State.Message)" ($w - 1)
-    $keys = Format-PlayerText ' Space pause  n/p next/prev  +/- vol  / search  y lyrics  ? all keys  q close  Q quit all' ($w - 1)
+    $keys = Format-PlayerHints $State.Mode ($w - 1)
 
     $rows = New-Object System.Collections.Generic.List[string]
     foreach ($l in $header) { $rows.Add($l) }
@@ -282,7 +308,7 @@ function Get-PlayerFrame($State) {
     for ($i = 0; $i -lt $bodyHeight; $i++) { $rows.Add($(if ($i -lt $body.Count) { $body[$i] } else { '' })) }
     $rows.Add($rule)
     $rows.Add("$($Ui.Yellow)$status$($Ui.Reset)")
-    $rows.Add("$($Ui.Dim)$keys$($Ui.Reset)")
+    $rows.Add($keys)
 
     $sb = New-Object System.Text.StringBuilder
     if ($clear) { [void]$sb.Append($clear) }
