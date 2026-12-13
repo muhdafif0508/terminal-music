@@ -38,6 +38,19 @@ Then open a new PowerShell window and try `play lofi hip hop`.
 
 If you downloaded the ZIP instead of cloning, the installer unblocks the files for you. If your profile still doesn't load, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
+### Antivirus warnings
+
+Some antivirus programs flag `install.ps1`. AVG, for example, blocked it as `IDP.Generic`. That's a generic warning based on behaviour, not a known virus. The installer gets flagged because it does things that malware also does: it unblocks downloaded files, changes your PATH and edits your PowerShell profile so the commands load at startup.
+
+The script is short, so you can read it before running it. If you'd rather not run it at all, you can set things up by hand:
+
+1. `winget install yt-dlp.yt-dlp` and `winget install shinchiro.mpv`
+2. Add `C:\Program Files\MPV Player` to your user PATH
+3. Add this line to your profile (`notepad $PROFILE`), pointing at wherever you put the repo:
+   ```powershell
+   . 'C:\path\to\terminal-music\music.ps1'
+   ```
+
 ## Commands
 
 ### Playing
